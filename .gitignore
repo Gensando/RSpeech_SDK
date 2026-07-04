@@ -1,0 +1,25 @@
+# =========================
+# C# (SpeechFramework)
+# =========================
+[Bb]in/
+[Oo]bj/
+*.user
+*.suo
+.vs/
+GamePath.props
+
+# =========================
+# C++ (VoiceAPI)
+# =========================
+VoiceAPI/build_*/
+VoiceAPI/install-*/
+VoiceAPI/onnxruntime-*/
+VoiceAPI/onnxruntime-*.zip
+VoiceAPI/onnxruntime-*.tgz
+VoiceAPI/CMakeCache.txt
+VoiceAPI/CMakeFiles/
+VoiceAPI/bin/
+VoiceAPI/data/
+
+.idea/
+cmake-build-*/

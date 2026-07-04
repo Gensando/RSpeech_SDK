@@ -1,0 +1,11 @@
+{
+    "Id": "RSpeechFramework",
+    "DisplayName": "Ripcy's Speech Framework",
+    "Author": "Ripcy",
+    "ManagerVersion": "0.25.0",
+    "Requirements": [],
+    "AssemblyName": "SpeechFramework.dll",
+    "EntryMethod": "SpeechFramework.Main.Load",
+    "HomePage": "",
+    "Version": "4.0.0"
+}

@@ -1,0 +1,54 @@
+﻿<Project Sdk="Microsoft.NET.Sdk" InitialTargets="GenerateCustomPropsFile">
+    <Import Project="$(ProjectDir)GamePath.props" Condition="Exists('$(ProjectDir)GamePath.props')"/>
+
+    <PropertyGroup>
+        <TargetFramework>net481</TargetFramework>
+        <AssemblyName>SpeechFramework</AssemblyName>
+        <Description>SpeechFramework for unity games</Description>
+        <Version>1.2.0</Version>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <LangVersion>latest</LangVersion>
+        <RootNamespace>SpeechFramework</RootNamespace>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <RestoreAdditionalProjectSources>https://api.nuget.org/v3/index.json</RestoreAdditionalProjectSources>
+        <AssemblyVersion>1.2.0</AssemblyVersion>
+        <Platforms>AnyCPU</Platforms>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
+        <DebugType>embedded</DebugType>
+        <DefineConstants>DEBUG;TRACE</DefineConstants>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
+        <DebugType>embedded</DebugType>
+        <Optimize>true</Optimize>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Reference Include="$(UnityAssembliesDir)UnityEngine*.dll" Private="false"/>
+        <Reference Include="$(UnityAssembliesDir)UnityModManager\UnityModManager.dll*" Publicize="true" Private="false"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <None Include="$(ProjectDir)Resources\Info.json" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)"/>
+        <None Include="$(ProjectDir)Resources\PhoneticDictionary.json" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <None Update="Localization\enGB.json">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </None>
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.2" PrivateAssets="all"/>
+        <PackageReference Include="Newtonsoft.Json" Version="13.0.3" PrivateAssets="all"/>
+    </ItemGroup>
+    
+    <!-- Auto-generates GamePath.props for local configuration without tracking it in Git -->
+    <Target Name="GenerateCustomPropsFile" Condition="$(UnityAssembliesDir) == ''">
+        <WriteLinesToFile File="$(ProjectDir)GamePath.props" Lines="&lt;Project xmlns='http://schemas.microsoft.com/developer/msbuild/2003'&gt;&#xD;&#xA;	&lt;PropertyGroup&gt;&#xD;&#xA;		&lt;UnityAssembliesDir&gt;$(UnityAssembliesDir)&lt;/UnityAssembliesDir&gt;&#xD;&#xA;	&lt;/PropertyGroup&gt;&#xD;&#xA;&lt;/Project&gt;" Overwrite="true" Encoding="utf-8"/>
+    </Target>
+
+</Project>
