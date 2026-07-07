@@ -137,15 +137,15 @@ public class SpeechFramework
         RefreshCaches();
     }
 
-    private void OnSpeechCompleteInternal()
+    public void OnSpeechComplete()
     {
-        _speechFrameworkBehavior.AddDelayedAction(() => { _speechCompleteCallback?.Invoke(); }, Main.Settings.AutoContinueDelay);
+        _speechFrameworkBehavior?.AddDelayedAction(() => { _speechCompleteCallback?.Invoke(); }, Main.Settings.AutoContinueDelay);
     }
 
     private void OnBehaviourStarted()
     {
         Utility.Log("SpeechFramework behaviour started");
-        VoiceAPI.SetOnCompleteCallback(OnSpeechCompleteInternal);
+        VoiceAPI.SetOnCompleteCallback(OnSpeechComplete);
     }
 
     private void OnBehaviourDestroyed()
