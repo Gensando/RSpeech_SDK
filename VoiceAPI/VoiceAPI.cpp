@@ -135,8 +135,6 @@ namespace VoiceAPI
 
     int __cdecl GetEngineNames(char* buffer, int bufferSize)
     {
-        if (!Speech::IsInitialized()) return 0;
-
         try
         {
             std::vector<std::string> engines;

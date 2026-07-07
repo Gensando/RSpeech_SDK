@@ -34,6 +34,14 @@ namespace VoiceAPI
 
         Log(_model);
 
+        if (metaData.GetMetadata().empty()) throw std::runtime_error("Sherpa engine could not find any models");
+
+        // Resetting model to first available in case player removed previously selected model.
+        if (!metaData.HasModelOfType(_model))
+        {
+            _model = metaData.GetMetadata().front().VAPIModelType;
+        }
+
         if (_model == "Piper") InitModel<SherpaModelType::Piper>();
         else if (_model == "PiperEnsemble") InitModel<SherpaModelType::PiperEnsemble>();
         else if (_model == "Vits") InitModel<SherpaModelType::Vits>();

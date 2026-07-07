@@ -58,8 +58,7 @@ namespace VoiceAPI
                 std::vector<Ort::AllocatedStringPtr> keys = metadata.GetCustomMetadataMapKeysAllocated(allocator);
                 for (const auto& keyPtr : keys)
                 {
-                    const char* key = keyPtr.get();
-                    if (key)
+                    if (const char* key = keyPtr.get())
                     {
                         Ort::AllocatedStringPtr value_ptr = metadata.LookupCustomMetadataMapAllocated(key, allocator);
                         if (value_ptr)
@@ -115,5 +114,10 @@ namespace VoiceAPI
     {
         Log<LogType::Info>("Loading Models Metadata");
         _models = LoadMetadata(baseFolder);
+    }
+
+    bool ModelMetadataManager::HasModelOfType(std::string_view vapiModelType) const
+    {
+        return std::ranges::find_if(_models, [&vapiModelType](const auto& model) { return model.VAPIModelType == vapiModelType; }) != _models.cend();
     }
 } // VoiceAPI

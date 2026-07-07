@@ -419,7 +419,8 @@ namespace VoiceAPI
             .type = TaskType::SetOption,
             .data = std::string(value),
             .targetEngine = EngineType::None /* not used in SetOption task */,
-            .key = std::string(key)
+            .key = std::string(key),
+            .options{}
         });
     }
 

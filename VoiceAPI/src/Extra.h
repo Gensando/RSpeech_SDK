@@ -42,7 +42,6 @@ namespace VoiceAPI
 
                 if (!result) return;
 
-                // Assuming the XML looks like: <options><option key="..." value="..." /></options>
                 for (pugi::xml_node node : doc.child(_rootTag).children("option"))
                 {
                     EngineOption opt;

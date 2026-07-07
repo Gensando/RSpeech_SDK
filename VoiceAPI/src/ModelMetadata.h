@@ -16,6 +16,7 @@ namespace VoiceAPI
         std::string name;
 
         std::string modelType;
+        std::string VAPIModelType;
         std::string modelFolder;
         std::string modelFilename;
         std::string modelBasePath;

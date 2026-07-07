@@ -129,6 +129,15 @@ namespace VoiceAPI
 
     void ModelMetadata::PostProcess()
     {
+        if (modelFolder.starts_with("piper_"))
+        {
+            VAPIModelType = "PiperEnsemble";
+        }
+        else if (modelFolder.starts_with("kokoro"))
+        {
+            VAPIModelType = "Kokoro";
+        }
+
         std::string lowerLang = ToLower(rawLanguage);
 
         if (idToSpeaker.empty() && modelFolder.starts_with("piper_"))
