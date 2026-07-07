@@ -1,8 +1,5 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
 using SpeechFramework.Unity;
-using UnityEngine;
 using UnityModManagerNet;
 
 namespace SpeechFramework;
@@ -25,9 +22,6 @@ public static class Main
         modEntry!.OnSaveGUI = OnSaveGui;
         modEntry!.OnGUI = OnGui;
         modEntry!.OnUpdate = OnUpdate;
-        
-        modEntry!.OnShowGUI = OnShowGUI;
-        modEntry!.OnHideGUI = OnHideGUI;
         
         Settings = UnityModManager.ModSettings.Load<Settings>(modEntry);
         
@@ -75,15 +69,5 @@ public static class Main
     {
         if (Settings?.PlaybackStopHotkey.Up() == true)
             SpeechFramework.Instance.StopSpeech();
-    }
-
-    private static void OnShowGUI(UnityModManager.ModEntry modEntry)
-    {
-        UMMClickBlocker.Show();
-    }
-
-    private static void OnHideGUI(UnityModManager.ModEntry modEntry)
-    {
-        UMMClickBlocker.Hide();
     }
 }
