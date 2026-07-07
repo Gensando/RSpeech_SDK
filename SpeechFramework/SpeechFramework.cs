@@ -64,7 +64,7 @@ public class SpeechFramework
         // GetEngineNames should be available without initialization
         var engines = VoiceAPI.GetEngineNames()?.Items ?? [];
         var isEngineAvailable = engines.Exists(f => string.Equals(f, Main.Settings.CurrentEngine.ToString(), StringComparison.OrdinalIgnoreCase));
-
+        
         if (!isEngineAvailable)
         {
             if (engines.Count != 0)
@@ -164,13 +164,8 @@ public class SpeechFramework
             AvailableVoices = new VoicesData();
             return false;
         }
-
-        Utility.Log("Available voices:");
-        foreach (var voice in availableVoices.Voices)
-        {
-            Utility.Log(voice.ID);
-        }
-        Utility.Log("Setting available voices list...");
+        
+        PrintAvailableVoices();
 
         var currentEngineData = Main.Settings?.GetCurrentEngineSettings();
         var currentVoices = currentEngineData?.GetCurrentVoiceSettings();
@@ -263,6 +258,7 @@ public class SpeechFramework
     [Conditional("DEBUG")]
     private static void PrintAvailableVoices()
     {
+        Utility.Log("Available voices:");
         foreach (var availableVoice in AvailableVoices.Voices)
         {
             Utility.Log(availableVoice.ID);
