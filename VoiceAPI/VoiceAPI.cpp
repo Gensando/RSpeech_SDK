@@ -10,15 +10,20 @@ namespace VoiceAPI
 {
     inline int StringHelper(char* buffer, int bufferSize, const std::string& str)
     {
-        if (str.empty()) return 0;
+        if (str.empty() || bufferSize <= 0) return 0;
 
-        int requiredSize = static_cast<int>(str.size()) + 1;
+        if (str.size() >= static_cast<size_t>(std::numeric_limits<int>::max()))
+        {
+            throw std::runtime_error("String is too large to fit");
+        }
+
+        int requiredSize = static_cast<int>(str.size());
         if (requiredSize > bufferSize)
         {
             return -requiredSize;
         }
 
-        std::strcpy(buffer, str.c_str());
+        std::copy_n(str.data(), requiredSize, buffer);
         return static_cast<int>(str.length());
     }
 
