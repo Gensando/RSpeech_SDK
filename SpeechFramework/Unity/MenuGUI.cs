@@ -133,7 +133,7 @@ public static class MenuGUI
         GUILayout.BeginVertical();
 
         var currentVoice = voicesList[selectedIndex];
-        if (GUILayout.Button($"{currentVoice.Name} ({currentVoice.Nationality})", GUILayout.Width(500)))
+        if (GUILayout.Button($"{currentVoice.Name} | {currentVoice.Nationality}", GUILayout.Width(600)))
         {
             state.IsOpen = !state.IsOpen;
             if (state.IsOpen) state.LastSearchQuery = null;
@@ -141,11 +141,11 @@ public static class MenuGUI
 
         if (state.IsOpen)
         {
-            GUILayout.BeginVertical("box", GUILayout.Width(500));
+            GUILayout.BeginVertical("box", GUILayout.Width(600));
 
             GUILayout.BeginHorizontal();
             GUILayout.Label("Search:", GUILayout.MinWidth(50));
-            state.SearchQuery = GUILayout.TextField(state.SearchQuery, GUILayout.Width(400));
+            state.SearchQuery = GUILayout.TextField(state.SearchQuery, GUILayout.Width(450));
             GUILayout.EndHorizontal();
 
             if (state.SearchQuery != state.LastSearchQuery)
@@ -181,12 +181,14 @@ public static class MenuGUI
                     int realVoiceIndex = state.FilteredIndices[dataIndex];
                     var v = voicesList[realVoiceIndex];
 
-                    if (GUILayout.Button($"{v.Name} ({v.Nationality})", "label"))
+                    if (GUILayout.Button($"{v.Name} | {v.Nationality}", "label"))
                     {
                         voiceId = v.ID;
                         state.IsOpen = false;
                         state.SearchQuery = "";
                     }
+
+                    DrawUnderline(600);
                 }
                 else
                 {
