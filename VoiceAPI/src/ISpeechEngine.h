@@ -25,6 +25,7 @@ namespace VoiceAPI
     {
     public:
         virtual AudioData Synthesize(VoiceAPI::SpeechSegment segment, ProgressCallback progressCallback) = 0;
+        virtual void Abort() {}
 
         ISpeechEngine(std::string_view rootFilepath, std::string_view model, EngineOptions options, const ModelMetadataManager& metaData);
 

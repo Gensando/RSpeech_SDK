@@ -12,6 +12,7 @@ namespace VoiceAPI
 
         AudioData Synthesize(SpeechSegment segment, ProgressCallback progressCallback) override;
 
+        void Abort() override;
 
         void SetOption(std::string_view key, std::string_view value) override;
 
@@ -32,6 +33,7 @@ namespace VoiceAPI
         ISpVoice* _voice = nullptr;
         bool _ownsCom = false;
         std::unordered_map<std::string, std::string> _voiceIdToEngineId;
+        std::atomic<bool> _abortRequested{false};
     };
 } // VoiceAPI
 

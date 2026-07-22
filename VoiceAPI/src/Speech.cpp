@@ -139,8 +139,6 @@ namespace VoiceAPI
                 _state = SpeechState::Speaking;
             }
 
-            if (task.type == TaskType::TextToSpeech && _audioEngine) _audioEngine->ResetDSPFilters();
-
             switch (task.type)
             {
             case TaskType::TextToSpeech: ProcessTask<TaskType::TextToSpeech>(task, stoken);
@@ -189,14 +187,25 @@ namespace VoiceAPI
         return stoken.stop_requested() || _stopped.load() || (_taskGeneration.load() != taskGeneration);
     }
 
-    void Speech::Stop()
+    void Speech::Stop(bool isBlocking)
     {
-        std::lock_guard lock(_mutex);
-        _tasks.clear();
-        _stopped = true;
-        ++_taskGeneration; // Invalidate current background processing
-        if (_audioEngine) _audioEngine->ResetRingBuffer();
-        _state = SpeechState::Stopped;
+        {
+            std::lock_guard lock(_mutex);
+            _tasks.clear();
+            _stopped = true;
+            ++_taskGeneration; // Invalidate current background processing
+            if (_audioEngine) _audioEngine->ResetRingBuffer();
+        }
+
+        if (_engine) _engine->Abort();
+
+        if (isBlocking)
+        {
+            while (_state.load() == SpeechState::Speaking)
+            {
+                std::this_thread::sleep_for(2ms);
+            }
+        }
     }
 
     void Speech::Destroy()
@@ -248,6 +257,11 @@ namespace VoiceAPI
         {
             Log<LogType::Warn>("TTS Engine is disabled/None. Skipping synthesis.");
             return;
+        }
+
+        if (_audioEngine)
+        {
+            _audioEngine->PrepareForNewAudio();
         }
 
         std::vector<SpeechSegment> segments;
@@ -329,6 +343,11 @@ namespace VoiceAPI
         Log(task.data);
 
         uint32_t currentGeneration = _taskGeneration.load();
+
+        if (_audioEngine)
+        {
+            _audioEngine->PrepareForNewAudio();
+        }
 
         for (const auto& speechSegment : segments)
         {
@@ -446,8 +465,7 @@ namespace VoiceAPI
 
     Speech::SpeechState Speech::GetState() const
     {
-        std::lock_guard lock(_mutex);
-        return _state;
+        return _state.load();
     }
 
     std::vector<std::string> Speech::GetModels()
@@ -473,7 +491,8 @@ namespace VoiceAPI
 
     bool Speech::SwitchEngine(EngineType newEngine, std::string_view model)
     {
-        Stop();
+        Stop(true);
+
         std::lock_guard lock(_mutex);
         _statusMessage = "Swapping Engines...";
 

@@ -26,6 +26,7 @@ namespace VoiceAPI
             ma_data_source_base base; // MUST be the very first member!
             ma_rb ringBuffer;
             std::vector<std::byte> rbMemory;
+            Impl* parent = nullptr;
         };
 
         enum class InitStage
@@ -55,6 +56,71 @@ namespace VoiceAPI
         ma_lpf _lpf;
         ma_peak2 _peak;
 
+        // Fade-Out
+        std::atomic<bool> _fadeRequested{false};
+        std::atomic<int> _fadeFramesRemaining{0};
+        int _totalFadeFrames{0};
+
+        // Fade-In
+        std::atomic<int> _fadeInFramesRemaining{0};
+        int _totalFadeInFrames{0};
+
+        void ApplyFadeIn(float* pcm, size_t numFrames)
+        {
+            int remaining = _fadeInFramesRemaining.load();
+            if (remaining <= 0) return;
+
+            for (size_t i = 0; i < numFrames; ++i)
+            {
+                if (remaining > 0)
+                {
+                    float multiplier = 1.0f - (static_cast<float>(remaining) / _totalFadeInFrames);
+                    pcm[i * TARGET_CHANNELS] *= multiplier;
+                    pcm[i * TARGET_CHANNELS + 1] *= multiplier;
+                    remaining--;
+                }
+            }
+            _fadeInFramesRemaining.store(remaining);
+        }
+
+        static void ApplyFadeOut(DataSource* pTTS, float* pcm, size_t numFrames)
+        {
+
+            if (numFrames == 0)
+            {
+                ma_rb_reset(&pTTS->ringBuffer);
+                pTTS->parent->_fadeRequested.store(false);
+            }
+            else
+            {
+                int remaining = pTTS->parent->_fadeFramesRemaining.load();
+
+                for (size_t i = 0; i < numFrames; ++i)
+                {
+                    if (remaining > 0)
+                    {
+                        float multiplier = static_cast<float>(remaining) / pTTS->parent->_totalFadeFrames;
+                        pcm[i * TARGET_CHANNELS] *= multiplier;
+                        pcm[i * TARGET_CHANNELS + 1] *= multiplier;
+                        --remaining;
+                    }
+                    else
+                    {
+                        pcm[i * TARGET_CHANNELS] = 0.0f;
+                        pcm[i * TARGET_CHANNELS + 1] = 0.0f;
+                    }
+                }
+
+                pTTS->parent->_fadeFramesRemaining.store(remaining);
+
+                if (remaining <= 0)
+                {
+                    ma_rb_reset(&pTTS->ringBuffer);
+                    pTTS->parent->_fadeRequested.store(false);
+                }
+            }
+        }
+
         static ma_result DataSourceRead(ma_data_source* pDataSource, void* pFramesOut, ma_uint64 frameCount, ma_uint64* pFramesRead)
         {
             auto pTTS = static_cast<DataSource*>(pDataSource);
@@ -83,6 +149,11 @@ namespace VoiceAPI
             if (totalBytesRead < bytesToRead)
             {
                 memset(pOut + totalBytesRead, 0, bytesToRead - totalBytesRead);
+            }
+
+            if (pTTS->parent && pTTS->parent->_fadeRequested.load())
+            {
+                ApplyFadeOut(pTTS, static_cast<float*>(pFramesOut), totalBytesRead / BYTES_PER_FRAME);
             }
 
             *pFramesRead = frameCount;
@@ -183,6 +254,8 @@ namespace VoiceAPI
 
         ma_data_source_config baseConfig = ma_data_source_config_init();
         baseConfig.vtable = &_impl->_maDataSourceVtable;
+        _impl->_maDataSource.parent = _impl.get();
+
         if (!MA_OK(ma_data_source_init(&baseConfig, &_impl->_maDataSource.base)))
         {
             Log<LogType::Critical>("Failed to initialize miniaudio custom data source.");
@@ -251,6 +324,51 @@ namespace VoiceAPI
         _impl->_initStage = Impl::InitStage::None;
     }
 
+    void AudioPlaybackEngine::WriteToRingBuffer(const std::byte* data, size_t numBytes, const std::function<bool()>& shouldBreak) const
+    {
+        auto waitStart = std::chrono::steady_clock::now();
+
+        // Waiting for fadeout to end inside DataSourceRead to prevent audio "pops"
+        while (_impl->_fadeRequested.load())
+        {
+            if (std::chrono::steady_clock::now() - waitStart > 50ms)
+            {
+                ma_rb_reset(&_impl->_maDataSource.ringBuffer);
+                _impl->_fadeRequested.store(false);
+                break;
+            }
+            std::this_thread::sleep_for(1ms);
+        }
+
+        const std::byte* writePtr = data;
+        int64_t bytesRemaining = static_cast<int64_t>(numBytes);
+
+        while (bytesRemaining > 0 && !shouldBreak())
+        {
+            size_t bytes_to_write = bytesRemaining;
+            void* pWriteBuffer;
+
+            if (MA_OK(ma_rb_acquire_write(&_impl->_maDataSource.ringBuffer, &bytes_to_write, &pWriteBuffer)) && bytes_to_write > 0)
+            {
+                if (shouldBreak())
+                {
+                    ma_rb_commit_write(&_impl->_maDataSource.ringBuffer, 0);
+                    break;
+                }
+
+                memcpy(pWriteBuffer, writePtr, bytes_to_write);
+                ma_rb_commit_write(&_impl->_maDataSource.ringBuffer, bytes_to_write);
+
+                writePtr += bytes_to_write;
+                bytesRemaining -= static_cast<int64_t>(bytes_to_write);
+            }
+            else
+            {
+                std::this_thread::sleep_for(2ms);
+            }
+        }
+    }
+
     void AudioPlaybackEngine::PushAudio(const AudioData& audioData, std::atomic<float>& activeTaskDuration, const std::function<bool()>& shouldBreak) const
     {
         if (!IsInitialized()) return;
@@ -276,36 +394,13 @@ namespace VoiceAPI
             ma_peak2_process_pcm_frames(&_impl->_peak, processedPCM.data(), processedPCM.data(), framesToProcess);
         }
 
-        auto* writePtr = reinterpret_cast<const std::byte*>(processedPCM.data());
-        int64_t bytesRemaining = static_cast<int64_t>(processedPCM.size()) * sizeof(float);
-
-        float chunkDuration = static_cast<float>(bytesRemaining) / (TARGET_SAMPLE_RATE * TARGET_CHANNELS * sizeof(float));
+        float chunkDuration = static_cast<float>(processedPCM.size()) / (TARGET_SAMPLE_RATE * TARGET_CHANNELS);
         float currentActive = activeTaskDuration.load();
         activeTaskDuration.store(std::max<float>(0.0f, currentActive - chunkDuration));
 
-        while (bytesRemaining > 0 && !shouldBreak())
-        {
-            size_t bytes_to_write = bytesRemaining;
-            void* pWriteBuffer;
-            if (MA_OK(ma_rb_acquire_write(&_impl->_maDataSource.ringBuffer, &bytes_to_write, &pWriteBuffer)) && bytes_to_write > 0)
-            {
-                if (shouldBreak())
-                {
-                    ma_rb_commit_write(&_impl->_maDataSource.ringBuffer, 0);
-                    break;
-                }
+        _impl->ApplyFadeIn(processedPCM.data(), framesToProcess);
 
-                memcpy(pWriteBuffer, writePtr, bytes_to_write);
-                ma_rb_commit_write(&_impl->_maDataSource.ringBuffer, bytes_to_write);
-
-                writePtr += bytes_to_write;
-                bytesRemaining -= static_cast<int64_t>(bytes_to_write);
-            }
-            else
-            {
-                std::this_thread::sleep_for(2ms);
-            }
-        }
+        WriteToRingBuffer(reinterpret_cast<const std::byte*>(processedPCM.data()), processedPCM.size() * sizeof(float), shouldBreak);
     }
 
     void AudioPlaybackEngine::PushAudioFileToRingBuffer(const std::string& filepathOrId, AudioArchiveManager* archiveManager, const std::function<bool()>& shouldBreak)
@@ -354,38 +449,11 @@ namespace VoiceAPI
             ma_uint64 framesRead = 0;
             ma_decoder_read_pcm_frames(&decoder, chunk.data(), framesToRead, &framesRead);
 
-            if (framesRead == 0)
-            {
-                break;
-            }
+            if (framesRead == 0) break;
 
-            auto* writePtr = reinterpret_cast<std::byte*>(chunk.data());
-            int64_t bytesRemaining = static_cast<int64_t>(framesRead) * 2 * static_cast<int64_t>(sizeof(float));
+            _impl->ApplyFadeIn(chunk.data(), framesRead);
 
-            while (bytesRemaining > 0 && !shouldBreak())
-            {
-                size_t bytes_to_write = bytesRemaining;
-                void* pWriteBuffer;
-
-                if (MA_OK(ma_rb_acquire_write(&_impl->_maDataSource.ringBuffer, &bytes_to_write, &pWriteBuffer)) && bytes_to_write > 0)
-                {
-                    if (shouldBreak())
-                    {
-                        ma_rb_commit_write(&_impl->_maDataSource.ringBuffer, 0);
-                        break;
-                    }
-
-                    memcpy(pWriteBuffer, writePtr, bytes_to_write);
-                    ma_rb_commit_write(&_impl->_maDataSource.ringBuffer, bytes_to_write);
-
-                    writePtr += bytes_to_write;
-                    bytesRemaining -= static_cast<int64_t>(bytes_to_write);
-                }
-                else
-                {
-                    std::this_thread::sleep_for(2ms);
-                }
-            }
+            WriteToRingBuffer(reinterpret_cast<const std::byte*>(chunk.data()), framesRead * BYTES_PER_FRAME, shouldBreak);
         }
 
         ma_decoder_uninit(&decoder);
@@ -408,24 +476,48 @@ namespace VoiceAPI
         return static_cast<float>(bytesAvailable) / static_cast<float>(bytesPerSecond);
     }
 
-    void AudioPlaybackEngine::ResetDSPFilters() const
+    void AudioPlaybackEngine::PrepareForNewAudio()
     {
         if (!IsInitialized()) return;
 
-        ma_hpf_config hpfConfig = ma_hpf_config_init(ma_format_f32, TARGET_CHANNELS, TARGET_SAMPLE_RATE, 85.0, 4);
-        ma_lpf_config lpfConfig = ma_lpf_config_init(ma_format_f32, TARGET_CHANNELS, TARGET_SAMPLE_RATE, 13000.0, 4);
-        ma_peak2_config peakConfig = ma_peak2_config_init(ma_format_f32, TARGET_CHANNELS, TARGET_SAMPLE_RATE, 2.5, 1.2, 3500.0);
+        if (_impl->_converterInitialized)
+        {
+            ma_data_converter_uninit(&_impl->_converter, nullptr);
+            _impl->_converterInitialized = false;
+        }
 
-        ma_hpf_reinit(&hpfConfig, &_impl->_hpf);
-        ma_lpf_reinit(&lpfConfig, &_impl->_lpf);
-        ma_peak2_reinit(&peakConfig, &_impl->_peak);
+        _impl->_lastSampleRate = 0;
+        _impl->_lastChannels = 0;
+
+        if (_impl->_filtersInitialized)
+        {
+            ma_hpf_uninit(&_impl->_hpf, nullptr);
+            ma_lpf_uninit(&_impl->_lpf, nullptr);
+            ma_peak2_uninit(&_impl->_peak, nullptr);
+
+            ma_hpf_config hpfConfig = ma_hpf_config_init(ma_format_f32, TARGET_CHANNELS, TARGET_SAMPLE_RATE, 85.0, 4);
+            ma_lpf_config lpfConfig = ma_lpf_config_init(ma_format_f32, TARGET_CHANNELS, TARGET_SAMPLE_RATE, 13000.0, 4);
+            ma_peak2_config peakConfig = ma_peak2_config_init(ma_format_f32, TARGET_CHANNELS, TARGET_SAMPLE_RATE, 2.5, 1.2, 3500.0);
+
+            ma_hpf_init(&hpfConfig, nullptr, &_impl->_hpf);
+            ma_lpf_init(&lpfConfig, nullptr, &_impl->_lpf);
+            ma_peak2_init(&peakConfig, nullptr, &_impl->_peak);
+        }
+
+        auto fadeFrames = (TARGET_SAMPLE_RATE / 1000) * 5;// 5ms fadein
+        _impl->_totalFadeInFrames = fadeFrames;
+        _impl->_fadeInFramesRemaining.store(fadeFrames);
     }
 
-    void AudioPlaybackEngine::ResetRingBuffer() const
+    void AudioPlaybackEngine::ResetRingBuffer()
     {
         if (!IsInitialized()) return;
 
-        ma_rb_reset(&_impl->_maDataSource.ringBuffer);
+        auto fadeFrames = (TARGET_SAMPLE_RATE / 1000) * 5; // 5ms fadeout
+
+        _impl->_totalFadeFrames  = fadeFrames;
+        _impl->_fadeFramesRemaining.store(fadeFrames);
+        _impl->_fadeRequested.store(true);
     }
 
     bool AudioPlaybackEngine::IsPlaying() const

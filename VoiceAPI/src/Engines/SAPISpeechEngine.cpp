@@ -154,6 +154,8 @@ namespace VoiceAPI
 
         if (!_voice || !ValidateSegment(segment)) return {};
 
+        _abortRequested = false;
+
         CComPtr<SAPICustomStream> customStream;
         customStream.Attach(new SAPICustomStream(progressCallback));
 
@@ -164,7 +166,32 @@ namespace VoiceAPI
 
         auto wtext = Utf8ToWide(ConvertToMSXml(segment));
 
-        _voice->Speak(wtext.c_str(), SPF_IS_XML, nullptr);
+        auto speakHr = _voice->Speak(wtext.c_str(), SPF_IS_XML | SPF_ASYNC, nullptr);
+
+        // Because returning E_ABORT inside SAPICustomStream::Write only skips current speech
+        // chunk we have to make speech async to interrupt the entire Synthesizing process
+        while (speakHr == S_OK)
+        {
+            auto hr = _voice->WaitUntilDone(2);
+
+            if (hr == S_OK)
+            {
+                break;
+            }
+            if (FAILED(hr))
+            {
+                Log<LogType::Error>("SAPI WaitUntilDone failed critically with HRESULT: ", std::to_string(hr));
+                break;
+            }
+
+
+            if (_abortRequested.load())
+            {
+                Log("Abort requested! Purging SAPI queue...");
+                _voice->Speak(nullptr, SPF_PURGEBEFORESPEAK | SPF_ASYNC, nullptr);
+                break;
+            }
+        }
 
         return {};
     }
@@ -371,5 +398,10 @@ namespace VoiceAPI
     bool SAPISpeechEngine::SwitchModel(std::string_view newModel)
     {
         return true;
+    }
+
+    void SAPISpeechEngine::Abort()
+    {
+        _abortRequested = true;
     }
 } // VoiceAPI

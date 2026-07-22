@@ -36,13 +36,15 @@ namespace VoiceAPI
 
         void SetVolume(float volume) const;
 
-        void ResetDSPFilters() const;
-        void ResetRingBuffer() const;
+        void PrepareForNewAudio();
+        void ResetRingBuffer();
 
         bool IsInitialized() const;
         bool IsPlaying() const;
 
     private:
+        void WriteToRingBuffer(const std::byte* data, size_t numBytes, const std::function<bool()>& shouldBreak) const;
+
         struct Impl;
         std::unique_ptr<Impl> _impl;
     };

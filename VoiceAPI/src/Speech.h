@@ -72,7 +72,7 @@ namespace VoiceAPI
         void SetOption(std::string_view key, std::string_view value);
         void SetSpeechCompleteCallback(SpeechCompleteCallback cb);
         void ClearQueue();
-        void Stop();
+        void Stop(bool isBlocking = false);
         void Destroy();
 
         [[nodiscard]] static bool IsInitialized();
@@ -126,16 +126,18 @@ namespace VoiceAPI
         std::list<SpeechTask> _tasks;
         mutable std::mutex _mutex;
         SpeechCompleteCallback _speechCompleteCallback;
-        SpeechState _state = SpeechState::Uninitialized;
+
         std::string _statusMessage;
         std::string _rootFilePath;
 
         std::unique_ptr<ISpeechEngine> _engine;
 
-        std::atomic<bool> _initialized = false;
-        std::atomic<bool> _stopped = false;
-        std::atomic<uint32_t> _taskGeneration{0}; // Tracks active task validity
+        std::atomic<uint32_t> _taskGeneration{0};
+        std::atomic<SpeechState> _state{SpeechState::Uninitialized};
         std::atomic<float> _activeTaskEstimatedSeconds{0.0f};
+        std::atomic<bool> _initialized{false};
+        std::atomic<bool> _stopped{false};
+
         std::condition_variable_any _cv;
     };
 } // VoiceAPI

@@ -57,7 +57,7 @@ namespace VoiceAPI
 
             auto now = std::chrono::system_clock::now();
             auto in_time_t = std::chrono::system_clock::to_time_t(now);
-            auto usec = std::chrono::duration_cast<std::chrono::microseconds>(now.time_since_epoch()) % 1000000;
+            auto usec = std::chrono::duration_cast<std::chrono::microseconds>(now.time_since_epoch()) % (10 * 6);
 
             std::osyncstream syncOut{_stream};
 
