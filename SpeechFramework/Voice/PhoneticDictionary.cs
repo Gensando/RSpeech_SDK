@@ -26,7 +26,6 @@ public static class PhoneticDictionary
 
         EnsureDictionaryLoaded();
 
-        text = text.ToLower();
         text = _cleanRegex.Replace(text, "");
         text = text.Trim();
 
