@@ -29,7 +29,7 @@ namespace VoiceAPI
 
         static void Initialize(const std::filesystem::path& path)
         {
-            _stream = std::ofstream(path, std::ios::app);
+            _stream.open(path, std::ios::app);
         }
 
         template <LogType level = LogType::Verbose, typename... Args> requires (IsString<Args> && ...)
@@ -57,16 +57,26 @@ namespace VoiceAPI
 
             auto now = std::chrono::system_clock::now();
             auto in_time_t = std::chrono::system_clock::to_time_t(now);
+            auto usec = std::chrono::duration_cast<std::chrono::microseconds>(now.time_since_epoch()) % 1000000;
 
-            _syncStream << std::put_time(std::localtime(&in_time_t), "%Y-%m-%d %X");
-            _syncStream << base;
-            ((_syncStream << args), ...);
-            _syncStream << std::endl;
+            std::osyncstream syncOut{_stream};
+
+            syncOut << std::put_time(std::localtime(&in_time_t), "%Y-%m-%d %H:%M:%S")<< '.' << std::setfill('0') << std::setw(6) << usec.count() << " ";
+            syncOut << " [Thread #" << GetThreadId() << "] ";
+            syncOut << base;
+            ((syncOut << args), ...);
+            syncOut << std::endl;
+        }
+
+        static int GetThreadId()
+        {
+            static std::atomic<int> counter{0};
+            thread_local const int thread_num = counter++;
+            return thread_num;
         }
 
     private:
         inline static std::ofstream _stream;
-        inline static std::osyncstream _syncStream{_stream};
     };
 
     template <LogType level = LogType::Verbose, typename... Args> requires (IsString<Args> && ...)
