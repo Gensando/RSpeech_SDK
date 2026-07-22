@@ -4,6 +4,7 @@
 #include <fstream>
 #include <syncstream>
 #include <iomanip>
+#include <atomic>
 #include "Helpers.h"
 
 namespace VoiceAPI
