@@ -85,7 +85,6 @@ namespace VoiceAPI
 
         static void ApplyFadeOut(DataSource* pTTS, float* pcm, size_t numFrames)
         {
-
             if (numFrames == 0)
             {
                 ma_rb_reset(&pTTS->ringBuffer);
@@ -371,18 +370,29 @@ namespace VoiceAPI
 
     void AudioPlaybackEngine::PushAudio(const AudioData& audioData, std::atomic<float>& activeTaskDuration, const std::function<bool()>& shouldBreak) const
     {
+        PushAudioImpl(audioData, activeTaskDuration, shouldBreak);
+    }
+
+    void AudioPlaybackEngine::PushAudio(AudioData&& audioData, std::atomic<float>& activeTaskDuration, const std::function<bool()>& shouldBreak) const
+    {
+        PushAudioImpl(audioData, activeTaskDuration, shouldBreak);
+    }
+
+    template <typename T>
+    void AudioPlaybackEngine::PushAudioImpl(T&& audioData, std::atomic<float>& activeTaskDuration, const std::function<bool()>& shouldBreak) const
+    {
         if (!IsInitialized()) return;
 
         std::vector<float> processedPCM;
 
         if (audioData.sampleRate != TARGET_SAMPLE_RATE || audioData.channels != TARGET_CHANNELS)
         {
-            auto [vec, framesOut] = _impl->ConvertTo48K(audioData);
+            auto [vec, _] = _impl->ConvertTo48K(audioData);
             processedPCM = std::move(vec);
         }
         else
         {
-            processedPCM = audioData.pcmData;
+            processedPCM = std::forward<T>(audioData).pcmData;
         }
 
         ma_uint64 framesToProcess = processedPCM.size() / TARGET_CHANNELS;
@@ -504,7 +514,7 @@ namespace VoiceAPI
             ma_peak2_init(&peakConfig, nullptr, &_impl->_peak);
         }
 
-        auto fadeFrames = (TARGET_SAMPLE_RATE / 1000) * 5;// 5ms fadein
+        auto fadeFrames = (TARGET_SAMPLE_RATE / 1000) * 5; // 5ms fadein
         _impl->_totalFadeInFrames = fadeFrames;
         _impl->_fadeInFramesRemaining.store(fadeFrames);
     }
@@ -515,7 +525,7 @@ namespace VoiceAPI
 
         auto fadeFrames = (TARGET_SAMPLE_RATE / 1000) * 5; // 5ms fadeout
 
-        _impl->_totalFadeFrames  = fadeFrames;
+        _impl->_totalFadeFrames = fadeFrames;
         _impl->_fadeFramesRemaining.store(fadeFrames);
         _impl->_fadeRequested.store(true);
     }

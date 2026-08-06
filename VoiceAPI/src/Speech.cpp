@@ -1,4 +1,5 @@
 #include "Speech.h"
+#include "TasksWorker.h"
 #include "Helpers.h"
 #include "ISpeechEngine.h"
 #include "AudioArchiveManager.h"
@@ -11,7 +12,6 @@
 #include <algorithm>
 #include <cstring>
 #include <charconv>
-
 
 #ifdef USE_SAPI
 #include "Engines/SAPISpeechEngine.h"
@@ -29,6 +29,8 @@ namespace VoiceAPI
 
     Speech::Speech(std::string_view rootFilepath, EngineType engine, std::string_view model)
     {
+        _statusMessage.store(std::make_shared<const std::string>("Uninitialized"), std::memory_order_release);
+
         Log("Initializing speech step 1");
         Log(rootFilepath);
 
@@ -58,12 +60,9 @@ namespace VoiceAPI
             return;
         }
         Log("Initializing speech step 3");
-        _stopped = false;
 
-        _thread = std::make_unique<std::jthread>([this](std::stop_token stoken)
-        {
-            ThreadWork(std::move(stoken));
-        });
+        _worker = std::make_unique<TasksWorker>(*this);
+
         Log("Initializing speech step 4");
         _initialized = true;
     }
@@ -100,141 +99,45 @@ namespace VoiceAPI
         return _audioArchiveManager;
     }
 
-    Speech::~Speech()
+    void Speech::QueueTask(SpeechTask task)
     {
-        // Destroy();
+        if (_worker) _worker->PushTask(std::move(task));
+    }
+
+    void Speech::DripTasks()
+    {
+        if (_worker) _worker->Drip();
     }
 
     void Speech::SetSpeechCompleteCallback(SpeechCompleteCallback cb)
     {
-        std::lock_guard lock(_mutex);
-        _speechCompleteCallback = std::move(cb);
-    }
-
-    void Speech::ThreadWork(std::stop_token stoken)
-    {
-        Log("Entering ThreadWork");
-        while (!stoken.stop_requested())
-        {
-            SpeechTask task{};
-
-            {
-                std::unique_lock lock(_mutex);
-                Log("Getting Tasks");
-                _state = SpeechState::Ready;
-                _statusMessage = "Ready";
-
-                _cv.wait(lock, stoken, [this] { return !_tasks.empty(); });
-
-                if (stoken.stop_requested()) break;
-
-                Log("Found available task proceeding...");
-
-                task = std::move(_tasks.front());
-                _tasks.pop_front();
-
-                _activeTaskEstimatedSeconds.store(CalculateTaskDuration(task));
-
-                _stopped = false;
-                _state = SpeechState::Speaking;
-            }
-
-            switch (task.type)
-            {
-            case TaskType::TextToSpeech: ProcessTask<TaskType::TextToSpeech>(task, stoken);
-                break;
-            case TaskType::AudioFile: ProcessTask<TaskType::AudioFile>(task, stoken);
-                break;
-            case TaskType::SetOption: ProcessTask<TaskType::SetOption>(task, stoken);
-                break;
-            default: continue;
-            }
-            Log("Task processed");
-
-            _activeTaskEstimatedSeconds.store(0.0f);
-
-            while (_audioEngine && _audioEngine->IsPlaying()
-                && !stoken.stop_requested()
-                && !_stopped)
-            {
-                std::this_thread::sleep_for(2ms);
-            }
-
-            if (!stoken.stop_requested() && !_stopped && (task.type == TaskType::AudioFile || task.type == TaskType::TextToSpeech))
-            {
-                Log("Trying to call callback...");
-                SpeechCompleteCallback cb = nullptr;
-                {
-                    std::lock_guard lock(_mutex);
-                    cb = _speechCompleteCallback;
-                }
-                if (cb) cb();
-            }
-
-            {
-                Log("Speech is ready...");
-                std::lock_guard lock(_mutex);
-                _state = SpeechState::Ready;
-                _statusMessage = "Ready";
-            }
-        }
-        Log("Exiting ThreadWork");
-    }
-
-    // Single unified cancellation check
-    bool Speech::ShouldBreak(uint32_t taskGeneration, const std::stop_token& stoken) const
-    {
-        return stoken.stop_requested() || _stopped.load() || (_taskGeneration.load() != taskGeneration);
+        if (_worker) _worker->SetSpeechCompleteCallback(std::move(cb));
     }
 
     void Speech::Stop(bool isBlocking)
     {
-        {
-            std::lock_guard lock(_mutex);
-            _tasks.clear();
-            _stopped = true;
-            ++_taskGeneration; // Invalidate current background processing
-            if (_audioEngine) _audioEngine->ResetRingBuffer();
-        }
-
+        if (_worker) _worker->Stop(isBlocking);
         if (_engine) _engine->Abort();
+    }
 
-        if (isBlocking)
-        {
-            while (_state.load() == SpeechState::Speaking)
-            {
-                std::this_thread::sleep_for(2ms);
-            }
-        }
+    void Speech::ClearQueue()
+    {
+        if (_worker) _worker->ClearQueue();
+    }
+
+    bool Speech::HasSpilloverTasks() const
+    {
+        return _worker ? _worker->HasSpillover() : false;
     }
 
     void Speech::Destroy()
     {
         _initialized = false;
 
-        if (_thread)
-        {
-            _thread->request_stop();
-
-            if (_thread->joinable())
-            {
-                _thread->join();
-                Log("Worker thread joined");
-            }
-            _thread = nullptr;
-        }
+        _worker.reset();
 
         Cleanup();
         Log("Everything cleaned");
-    }
-
-    void Speech::QueueTask(SpeechTask task)
-    {
-        {
-            std::lock_guard lock(_mutex);
-            _tasks.push_back(std::move(task));
-        }
-        _cv.notify_one();
     }
 
     void Speech::Cleanup()
@@ -242,139 +145,6 @@ namespace VoiceAPI
         if (_audioEngine)
         {
             _audioEngine->Cleanup();
-        }
-    }
-
-    template <TaskType T> requires IsTTSTask<T>
-    void Speech::ProcessTask(const SpeechTask& task, const std::stop_token& stoken)
-    {
-        {
-            std::lock_guard lock(_mutex);
-            _statusMessage = "TTS: " + task.data;
-        }
-
-        if (!_engine)
-        {
-            Log<LogType::Warn>("TTS Engine is disabled/None. Skipping synthesis.");
-            return;
-        }
-
-        if (_audioEngine)
-        {
-            _audioEngine->PrepareForNewAudio();
-        }
-
-        std::vector<SpeechSegment> segments;
-        SpeechSegment::Serialize<SerializeMode::Read>(task.data, segments);
-
-        bool isFirst = true;
-        uint32_t currentGeneration = _taskGeneration.load(); // Bind the task to the current generation
-
-        for (auto& speechSegment : segments)
-        {
-            if (ShouldBreak(currentGeneration, stoken)) break;
-
-            SetVolume(speechSegment.volume);
-
-            int currentDelayMs = 0;
-            if (!isFirst)
-            {
-                currentDelayMs = speechSegment.delay;
-            }
-            isFirst = false;
-
-            Log("Synthesizing speech");
-            Log(speechSegment.text);
-            Log(speechSegment.speaker);
-            Log(std::to_string(speechSegment.speed));
-            Log(std::to_string(speechSegment.pitch));
-            Log(std::to_string(speechSegment.volume));
-            Log(std::to_string(speechSegment.delay));
-
-            _engine->Synthesize(std::move(speechSegment), [this, currentGeneration, stoken](auto&& audioData)
-            {
-                Log("Synthesize callback");
-                if (ShouldBreak(currentGeneration, stoken)) return 0;
-                if (audioData.pcmData.empty()) return 1;
-
-                if (_audioEngine)
-                {
-                    auto shouldBreak = [this, currentGeneration, &stoken]() { return ShouldBreak(currentGeneration, stoken); };
-                    _audioEngine->PushAudio(audioData, _activeTaskEstimatedSeconds, shouldBreak);
-                }
-
-                if (ShouldBreak(currentGeneration, stoken)) return 0;
-
-                return 1;
-            });
-
-            if (currentDelayMs > 0 && !ShouldBreak(currentGeneration, stoken))
-            {
-                AudioData silence;
-                silence.sampleRate = AudioPlaybackEngine::TARGET_SAMPLE_RATE;
-                silence.channels = AudioPlaybackEngine::TARGET_CHANNELS;
-
-                auto samples = static_cast<size_t>((currentDelayMs / 1000.0) * silence.sampleRate * silence.channels);
-
-                silence.pcmData.assign(samples, 0.0f);
-
-                if (_audioEngine)
-                {
-                    auto shouldBreak = [this, currentGeneration, &stoken]() { return ShouldBreak(currentGeneration, stoken); };
-                    _audioEngine->PushAudio(silence, _activeTaskEstimatedSeconds, shouldBreak);
-                }
-            }
-        }
-        Log("Finished synthesizing speech");
-    }
-
-    template <TaskType T> requires IsAudioFileTask<T>
-    void Speech::ProcessTask(const SpeechTask& task, const std::stop_token& stoken)
-    {
-        {
-            std::lock_guard lock(_mutex);
-            _statusMessage = "VO: " + task.data;
-        }
-
-        // Speech segments are used for audio files as there is no difference in metadata as of right now
-        // File path is parsed into segment.text field
-        std::vector<SpeechSegment> segments;
-        SpeechSegment::Serialize<SerializeMode::Read>(task.data, segments);
-        Log(task.data);
-
-        uint32_t currentGeneration = _taskGeneration.load();
-
-        if (_audioEngine)
-        {
-            _audioEngine->PrepareForNewAudio();
-        }
-
-        for (const auto& speechSegment : segments)
-        {
-            if (ShouldBreak(currentGeneration, stoken)) break;
-
-            SetVolume(speechSegment.volume);
-            Log(speechSegment.text);
-
-            if (_audioEngine)
-            {
-                auto shouldBreak = [this, currentGeneration, &stoken]() { return ShouldBreak(currentGeneration, stoken); };
-                _audioEngine->PushAudioFileToRingBuffer(speechSegment.text, _audioArchiveManager.get(), shouldBreak);
-            }
-        }
-    }
-
-    template <TaskType T> requires IsSetOptionTask<T>
-    void Speech::ProcessTask(const SpeechTask& task, const std::stop_token& stoken)
-    {
-        {
-            std::lock_guard lock(_mutex);
-            _statusMessage = "Setting option: " + task.key;
-        }
-
-        if (_engine)
-        {
-            _engine->SetOption(task.key, task.data);
         }
     }
 
@@ -411,10 +181,7 @@ namespace VoiceAPI
 
     void Speech::SetVolume(float volume)
     {
-        std::lock_guard lock(_mutex);
-
-        if (volume > 1.0f)
-            volume = std::min<float>(1.0f, volume / 100.f);
+        if (volume > 1.0f) volume = std::min<float>(1.0f, volume / 100.f);
 
         volume = std::max<float>(0.0f, volume);
 
@@ -433,58 +200,44 @@ namespace VoiceAPI
             }
         }
 
-        std::lock_guard lock(_mutex);
-        _tasks.push_back({
+        QueueTask({
             .type = TaskType::SetOption,
             .data = std::string(value),
-            .targetEngine = EngineType::None /* not used in SetOption task */,
             .key = std::string(key),
-            .options{}
         });
     }
 
-    void Speech::ClearQueue()
+    std::vector<VoiceData> Speech::GetVoices() const
     {
-        std::lock_guard lock(_mutex);
-        _tasks.clear();
-    }
-
-    std::vector<VoiceData> Speech::GetVoices()
-    {
-        std::lock_guard lock(_mutex);
         if (_engine) return _engine->GetVoices(true);
-        static std::vector<VoiceData> emptyVoices;
-        return emptyVoices;
+        return {};
     }
 
-    const std::string& Speech::GetStatusMessage() const
+    std::string Speech::GetStatusMessage() const
     {
-        std::lock_guard lock(_mutex);
-        return _statusMessage;
+        auto ptr = _statusMessage.load(std::memory_order_acquire);
+        return ptr ? *ptr : "";
     }
 
     Speech::SpeechState Speech::GetState() const
     {
-        return _state.load();
+        return _state.load(std::memory_order_acquire);
     }
 
-    std::vector<std::string> Speech::GetModels()
+    std::vector<std::string> Speech::GetModels() const
     {
-        std::lock_guard lock(_mutex);
         if (_engine) return _engine->GetModels();
         return {};
     }
 
-    std::string Speech::GetCurrentModel()
+    std::string Speech::GetCurrentModel() const
     {
-        std::lock_guard lock(_mutex);
         if (_engine) return _engine->GetCurrentModel();
         return {};
     }
 
-    EngineType Speech::GetCurrentEngine()
+    EngineType Speech::GetCurrentEngine() const
     {
-        std::lock_guard lock(_mutex);
         if (_engine) return _engine->GetEngineType();
         return EngineType::None;
     }
@@ -493,9 +246,7 @@ namespace VoiceAPI
     {
         Stop(true);
 
-        std::lock_guard lock(_mutex);
-        _statusMessage = "Swapping Engines...";
-
+        SetStatusMessage("Swapping Engines...");
         _engine = nullptr;
 
         try
@@ -512,10 +263,9 @@ namespace VoiceAPI
 
     bool Speech::SwitchModel(std::string_view newModel)
     {
-        Stop();
+        Stop(true);
 
-        std::lock_guard lock(_mutex);
-        _statusMessage = "Swapping Models...";
+        SetStatusMessage("Swapping Models...");
 
         try
         {
@@ -530,9 +280,8 @@ namespace VoiceAPI
         return false;
     }
 
-    std::vector<std::string> Speech::GetSupportedFeatures()
+    std::vector<std::string> Speech::GetSupportedFeatures() const
     {
-        std::lock_guard lock(_mutex);
         if (_engine) return _engine->GetSupportedFeatures();
         return {};
     }
@@ -557,14 +306,8 @@ namespace VoiceAPI
 
     float Speech::GetTotalEstimatedDuration()
     {
-        std::lock_guard lock(_mutex);
-
-        float totalSeconds = GetBufferedAudioDuration() + _activeTaskEstimatedSeconds.load();
-
-        for (const auto& task : _tasks)
-        {
-            totalSeconds += CalculateTaskDuration(task);
-        }
+        float totalSeconds = GetBufferedAudioDuration();
+        if (_worker) totalSeconds += _worker->GetActiveTaskEstimatedSeconds();
 
         return totalSeconds;
     }
@@ -593,5 +336,25 @@ namespace VoiceAPI
         }
 
         return totalSeconds;
+    }
+
+    ISpeechEngine* Speech::GetEngine() const
+    {
+        return _engine.get();
+    }
+
+    AudioPlaybackEngine* Speech::GetAudioEngine() const
+    {
+        return _audioEngine.get();
+    }
+
+    void Speech::SetState(SpeechState state)
+    {
+        _state.store(state, std::memory_order_release);
+    }
+
+    void Speech::SetStatusMessage(const std::string& message)
+    {
+        _statusMessage.store(std::make_shared<const std::string>(message), std::memory_order_release);
     }
 } // VoiceAPI

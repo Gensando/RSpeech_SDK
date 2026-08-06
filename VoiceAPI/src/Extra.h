@@ -24,8 +24,8 @@ namespace VoiceAPI
 
         EngineOption() = default;
 
-        EngineOption(std::string key, std::string value)
-            : key(std::move(key)), value(std::move(value))
+        EngineOption(std::string_view key, std::string_view value)
+            : key(key), value(value)
         {
         }
 
@@ -91,14 +91,14 @@ namespace VoiceAPI
             return name + "_" + nationality;
         }
 
-        int engineID;
+        int engineID{0};
         std::string name;
         std::string nationality;
 
         VoiceData() = default;
 
-        VoiceData(int engineID, std::string name, std::string nationality)
-            : engineID(engineID), name(std::move(name)), nationality(std::move(nationality))
+        VoiceData(int engineID, std::string_view name, std::string_view nationality)
+            : engineID(engineID), name(name), nationality(nationality)
         {
         }
 
@@ -221,15 +221,15 @@ namespace VoiceAPI
 
         std::string text;
         std::string speaker;
-        float speed;
-        float volume;
-        int pitch;
-        int delay;
+        float speed{1.f};
+        float volume{1.f};
+        int pitch{1};
+        int delay{0};
 
         SpeechSegment() = default;
 
-        SpeechSegment(std::string text, std::string speaker, float speed, float volume, int pitch, int delay)
-            : text(std::move(text)), speaker(std::move(speaker)), speed(speed), volume(volume), pitch(pitch), delay(delay)
+        SpeechSegment(std::string_view text, std::string_view speaker, float speed, float volume, int pitch, int delay)
+            : text(text), speaker(speaker), speed(speed), volume(volume), pitch(pitch), delay(delay)
         {
         }
 

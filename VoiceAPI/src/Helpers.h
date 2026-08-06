@@ -37,9 +37,10 @@ namespace VoiceAPI
 
     inline std::string ToLower(std::string_view sv)
     {
-        std::string s(sv);
-        std::ranges::transform(s, s.begin(), [](unsigned char c) { return std::tolower(c); });
-        return s;
+        if (sv.empty()) return "";
+        std::string out;
+        std::ranges::copy(std::views::transform(sv, [](unsigned char c) { return std::tolower(c); }), std::back_inserter(out));
+        return out;
     }
 
     template <typename Number> requires std::is_integral_v<Number> || std::is_floating_point_v<Number>

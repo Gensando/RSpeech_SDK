@@ -6,25 +6,27 @@
 #include <cstring>
 #include <system_error>
 
+#include "ThreadAssertions.h"
+
 namespace VoiceAPI
 {
-    inline int StringHelper(char* buffer, int bufferSize, const std::string& str)
+    inline int32_t StringHelper(char* buffer, int32_t bufferSize, const std::string& str)
     {
         if (str.empty() || bufferSize <= 0) return 0;
 
-        if (str.size() >= static_cast<size_t>(std::numeric_limits<int>::max()))
+        if (str.size() >= static_cast<size_t>(std::numeric_limits<int32_t>::max()))
         {
             throw std::runtime_error("String is too large to fit");
         }
 
-        int requiredSize = static_cast<int>(str.size());
+        auto requiredSize = static_cast<int32_t>(str.size());
         if (requiredSize > bufferSize)
         {
             return -requiredSize;
         }
 
         std::copy_n(str.data(), requiredSize, buffer);
-        return static_cast<int>(str.length());
+        return static_cast<int32_t>(str.length());
     }
 
     extern "C" {
@@ -56,12 +58,14 @@ namespace VoiceAPI
         catch (...) { Log<LogType::Warn>("Exception caught in SetSpeechCompleteCallback "); }
     }
 
-    bool __cdecl InitSpeech(const char* basePath, int engine, const char* model)
+    bool __cdecl InitSpeech(const char* basePath, int32_t engine, const char* model)
     {
         if (Speech::IsInitialized()) return true;
 
         try
         {
+            InitializeMainThreadId();
+
             auto engineType = static_cast<EngineType>(engine);
             if (basePath == nullptr || model == nullptr) return false;
 
@@ -128,7 +132,7 @@ namespace VoiceAPI
         catch (...) { Log<LogType::Warn>("Exception caught in StopSpeech "); }
     }
 
-    int __cdecl GetVoices(char* buffer, int bufferSize)
+    int32_t __cdecl GetVoices(char* buffer, int32_t bufferSize)
     {
         if (!Speech::IsInitialized()) return 0;
 
@@ -138,7 +142,7 @@ namespace VoiceAPI
         return 0;
     }
 
-    int __cdecl GetEngineNames(char* buffer, int bufferSize)
+    int32_t __cdecl GetEngineNames(char* buffer, int32_t bufferSize)
     {
         try
         {
@@ -156,21 +160,21 @@ namespace VoiceAPI
         return 0;
     }
 
-    int __cdecl GetSpeechState()
+    int32_t __cdecl GetSpeechState()
     {
         if (!Speech::IsInitialized()) return 0;
 
         try
         {
-            Log<LogType::Warn>("Asking for state, state is " + std::to_string(static_cast<int>(Speech::Get()->GetState())));
-            return static_cast<int>(Speech::Get()->GetState());
+            Log<LogType::Warn>("Asking for state, state is " + std::to_string(static_cast<int32_t>(Speech::Get()->GetState())));
+            return static_cast<int32_t>(Speech::Get()->GetState());
         }
         catch (const std::exception& e) { Log<LogType::Warn>("Exception caught in GetSpeechState ", e.what()); }
         catch (...) { Log<LogType::Warn>("Exception caught in GetSpeechState "); }
         return 0;
     }
 
-    int __cdecl GetStatusMessage(char* buffer, int bufferSize)
+    int32_t __cdecl GetStatusMessage(char* buffer, int32_t bufferSize)
     {
         if (!Speech::IsInitialized()) return 0;
 
@@ -180,7 +184,7 @@ namespace VoiceAPI
         return 0;
     }
 
-    int __cdecl GetModels(char* buffer, int bufferSize)
+    int32_t __cdecl GetModels(char* buffer, int32_t bufferSize)
     {
         if (!Speech::IsInitialized()) return 0;
 
@@ -190,7 +194,7 @@ namespace VoiceAPI
         return 0;
     }
 
-    int __cdecl GetCurrentModel(char* buffer, int bufferSize)
+    int32_t __cdecl GetCurrentModel(char* buffer, int32_t bufferSize)
     {
         if (!Speech::IsInitialized()) return 0;
 
@@ -200,17 +204,17 @@ namespace VoiceAPI
         return 0;
     }
 
-    int __cdecl GetCurrentEngine()
+    int32_t __cdecl GetCurrentEngine()
     {
         if (!Speech::IsInitialized()) return 0;
 
-        try { return static_cast<int>(Speech::Get()->GetCurrentEngine()); }
+        try { return static_cast<int32_t>(Speech::Get()->GetCurrentEngine()); }
         catch (const std::exception& e) { Log<LogType::Warn>("Exception caught in GetCurrentEngine ", e.what()); }
         catch (...) { Log<LogType::Warn>("Exception caught in GetCurrentEngine "); }
         return 0;
     }
 
-    bool __cdecl SwitchEngine(int engine, const char* model)
+    bool __cdecl SwitchEngine(int32_t engine, const char* model)
     {
         if (!Speech::IsInitialized()) return false;
 
@@ -230,7 +234,7 @@ namespace VoiceAPI
         return false;
     }
 
-    int __cdecl GetSupportedFeatures(char* buffer, int bufferSize)
+    int32_t __cdecl GetSupportedFeatures(char* buffer, int32_t bufferSize)
     {
         if (!Speech::IsInitialized()) return 0;
 
@@ -249,5 +253,25 @@ namespace VoiceAPI
         catch (...) { Log<LogType::Warn>("Exception caught in GetTotalEstimatedDuration "); }
         return 0.0f;
     }
+
+    bool __cdecl HasSpilloverTasks()
+    {
+        if (!Speech::IsInitialized()) return false;
+
+        try { return Speech::Get()->HasSpilloverTasks(); }
+        catch (const std::exception& e) { Log<LogType::Warn>("Exception caught in HasSpilloverTasks ", e.what()); }
+        catch (...) { Log<LogType::Warn>("Exception caught in HasSpilloverTasks "); }
+        return false;
+    }
+
+    void __cdecl DripTasks()
+    {
+        if (!Speech::IsInitialized()) return;
+
+        try { return Speech::Get()->DripTasks(); }
+        catch (const std::exception& e) { Log<LogType::Warn>("Exception caught in DripTasks ", e.what()); }
+        catch (...) { Log<LogType::Warn>("Exception caught in DripTasks "); }
+    }
+
     } // extern "C"
 } // namespace VoiceAPI

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -26,6 +27,7 @@ public class SpeechFramework
     private static GameObject _speechFrameworkObject;
     private static SpeechFrameworkBehaviour _speechFrameworkBehavior;
     private static SpeechCompleteDelegate _speechCompleteCallback;
+    private static bool _isDripping;
 
     private SpeechFramework()
     {
@@ -59,6 +61,7 @@ public class SpeechFramework
 
         _speechFrameworkBehavior.OnStartCallback += OnBehaviourStarted;
         _speechFrameworkBehavior.OnDestroyCallback += OnBehaviourDestroyed;
+        _speechFrameworkBehavior.OnCoroutine = DripRoutine;
 
         var currentEngineData = Main.Settings.GetCurrentEngineSettings();
         // GetEngineNames should be available without initialization
@@ -214,6 +217,7 @@ public class SpeechFramework
 
         _speechFrameworkBehavior?.ClearDelayedActions();
         VoiceAPI.AddToSpeechQueue(dialog.ProcessedDialogString);
+        TryStartDripping();
     }
 
     public void Speak(Dialog dialog)
@@ -226,6 +230,7 @@ public class SpeechFramework
 
         _speechFrameworkBehavior?.ClearDelayedActions();
         VoiceAPI.AddToSpeechQueue(dialog.ProcessedDialogString);
+        TryStartDripping();
     }
 
     public void PlayCustomVO(string path)
@@ -237,6 +242,7 @@ public class SpeechFramework
         }
 
         VoiceAPI.AddCustomVOToQueue(path);
+        TryStartDripping();
     }
 
     public void StopSpeech()
@@ -263,6 +269,20 @@ public class SpeechFramework
         {
             Utility.Log(availableVoice.ID);
         }
+    }
+    
+    private static IEnumerator DripRoutine()
+    {
+        while (VoiceAPI.HasSpilloverTasks())
+        {
+            yield return null;
+            VoiceAPI.DripTasks();
+        }
+    }
+
+    private void TryStartDripping()
+    {
+        if (VoiceAPI.HasSpilloverTasks()) _speechFrameworkBehavior.StartRoutine();
     }
 
     public bool IsSpeaking => VoiceAPI.IsSpeaking;

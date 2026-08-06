@@ -1,5 +1,6 @@
 #ifndef VOICEAPI_H_
 #define VOICEAPI_H_
+#include <cstdint>
 
 #ifdef _WIN32
 #ifdef DLL_EXPORTS
@@ -30,7 +31,7 @@ namespace VoiceAPI
 {
     extern "C" {
     // Core Lifecycle
-    DLL_API bool __cdecl InitSpeech(const char* basePath, int engine, const char* model);
+    DLL_API bool __cdecl InitSpeech(const char* basePath, int32_t engine, const char* model);
 
     DLL_API void __cdecl DestroySpeech();
     DLL_API void __cdecl SetVolume(float volume);
@@ -40,21 +41,23 @@ namespace VoiceAPI
     DLL_API void __cdecl QueueSpeech(const char* xml);
     DLL_API void __cdecl QueueFile(const char* xml);
     DLL_API void __cdecl ClearQueue();
+    DLL_API bool __cdecl HasSpilloverTasks();
+    DLL_API void __cdecl DripTasks();
 
     // Status and Metadata
-    DLL_API int __cdecl GetVoices(char* buffer, int bufferSize);
-    DLL_API int __cdecl GetEngineNames(char* buffer, int bufferSize);
-    DLL_API int __cdecl GetModels(char* buffer, int bufferSize);
-    DLL_API int __cdecl GetCurrentModel(char* buffer, int bufferSize);
-    DLL_API int __cdecl GetSupportedFeatures(char* buffer, int bufferSize);
-    DLL_API int __cdecl GetStatusMessage(char* buffer, int bufferSize);
-    DLL_API int __cdecl GetSpeechState();
+    DLL_API int32_t __cdecl GetVoices(char* buffer, int32_t bufferSize);
+    DLL_API int32_t __cdecl GetEngineNames(char* buffer, int32_t bufferSize);
+    DLL_API int32_t __cdecl GetModels(char* buffer, int32_t bufferSize);
+    DLL_API int32_t __cdecl GetCurrentModel(char* buffer, int32_t bufferSize);
+    DLL_API int32_t __cdecl GetSupportedFeatures(char* buffer, int32_t bufferSize);
+    DLL_API int32_t __cdecl GetStatusMessage(char* buffer, int32_t bufferSize);
+    DLL_API int32_t __cdecl GetSpeechState();
     DLL_API bool __cdecl HasAudioInArchive(const char* id);
     DLL_API float __cdecl GetTotalEstimatedDuration();
 
     // Returns EngineType
-    DLL_API int __cdecl GetCurrentEngine();
-    DLL_API bool __cdecl SwitchEngine(int engine, const char* model);
+    DLL_API int32_t __cdecl GetCurrentEngine();
+    DLL_API bool __cdecl SwitchEngine(int32_t engine, const char* model);
     DLL_API bool __cdecl SwitchModel(const char* model);
 
     // Callbacks

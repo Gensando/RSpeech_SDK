@@ -4,13 +4,10 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
-#include <mutex>
-#include <list>
 #include <string>
-#include <thread>
 #include <vector>
-#include <condition_variable>
 #include <atomic>
+#include <unordered_map>
 
 namespace VoiceAPI
 {
@@ -18,6 +15,7 @@ namespace VoiceAPI
     class AudioArchiveManager;
     class ModelMetadataManager;
     class AudioPlaybackEngine;
+    class TasksWorker;
     struct AudioData;
     struct VoiceData;
     enum class EngineType;
@@ -39,9 +37,8 @@ namespace VoiceAPI
     {
         TaskType type;
         std::string data;
-        EngineType targetEngine;
         std::string key; // optional used for SetOption tasks
-        std::unordered_map<std::string, std::string> options; // optional used for ChangeEngine to set default options
+        uint32_t generation = 0;
     };
 
     using EngineOptions = const std::unordered_map<std::string, std::string>&;
@@ -68,26 +65,36 @@ namespace VoiceAPI
         bool SwitchModel(std::string_view newModel);
 
         void QueueTask(SpeechTask task);
+        bool HasSpilloverTasks() const;
+        void DripTasks();
+        void ClearQueue();
+
         void SetVolume(float volume);
         void SetOption(std::string_view key, std::string_view value);
         void SetSpeechCompleteCallback(SpeechCompleteCallback cb);
-        void ClearQueue();
+
         void Stop(bool isBlocking = false);
         void Destroy();
 
         [[nodiscard]] static bool IsInitialized();
-        [[nodiscard]] std::vector<VoiceData> GetVoices();
-        [[nodiscard]] std::vector<std::string> GetModels();
-        [[nodiscard]] std::vector<std::string> GetSupportedFeatures();
-        [[nodiscard]] std::string GetCurrentModel();
-        [[nodiscard]] EngineType GetCurrentEngine();
-        [[nodiscard]] const std::string& GetStatusMessage() const;
+        [[nodiscard]] std::vector<VoiceData> GetVoices() const;
+        [[nodiscard]] std::vector<std::string> GetModels() const;
+        [[nodiscard]] std::vector<std::string> GetSupportedFeatures() const;
+        [[nodiscard]] std::string GetCurrentModel() const;
+        [[nodiscard]] EngineType GetCurrentEngine() const;
+        [[nodiscard]] std::string GetStatusMessage() const;
         [[nodiscard]] SpeechState GetState() const;
         [[nodiscard]] float GetTotalEstimatedDuration();
 
-        ~Speech();
+        ISpeechEngine* GetEngine() const;
+        AudioPlaybackEngine* GetAudioEngine() const;
+
+        void SetState(SpeechState state);
+        void SetStatusMessage(const std::string& message);
+        float CalculateTaskDuration(const SpeechTask& task) const;
 
         Speech() = delete;
+        ~Speech() noexcept = default;
         Speech(const Speech& other) = delete;
         Speech(Speech&& other) noexcept = delete;
         Speech& operator=(const Speech& other) = delete;
@@ -96,49 +103,26 @@ namespace VoiceAPI
     private:
         Speech(std::string_view rootFilepath, EngineType engine, std::string_view model);
 
-        void ThreadWork(std::stop_token stoken);
-
-        template <TaskType T> requires IsTTSTask<T>
-        void ProcessTask(const SpeechTask& task, const std::stop_token& stoken);
-
-        template <TaskType T> requires IsAudioFileTask<T>
-        void ProcessTask(const SpeechTask& task, const std::stop_token& stoken);
-
-        template <TaskType T> requires IsSetOptionTask<T>
-        void ProcessTask(const SpeechTask& task, const std::stop_token& stoken);
-
         void Cleanup();
 
-        std::unique_ptr<ISpeechEngine> CreateEngine(EngineType type, std::string_view rootFilepath, std::string_view mode, EngineOptions options);
+        std::unique_ptr<ISpeechEngine> CreateEngine(EngineType type, std::string_view rootFilepath, std::string_view model, EngineOptions options);
 
         float GetBufferedAudioDuration();
         float EstimateTextDuration(std::string_view text, float speed) const;
-        float CalculateTaskDuration(const SpeechTask& task) const;
-
-        [[nodiscard]] bool ShouldBreak(uint32_t taskGeneration, const std::stop_token& stoken) const;
 
     private:
         std::unique_ptr<AudioArchiveManager> _audioArchiveManager;
         std::unique_ptr<ModelMetadataManager> _modelsMetadataManager;
         std::unique_ptr<AudioPlaybackEngine> _audioEngine;
-
-        std::unique_ptr<std::jthread> _thread;
-        std::list<SpeechTask> _tasks;
-        mutable std::mutex _mutex;
-        SpeechCompleteCallback _speechCompleteCallback;
-
-        std::string _statusMessage;
-        std::string _rootFilePath;
-
         std::unique_ptr<ISpeechEngine> _engine;
 
-        std::atomic<uint32_t> _taskGeneration{0};
-        std::atomic<SpeechState> _state{SpeechState::Uninitialized};
-        std::atomic<float> _activeTaskEstimatedSeconds{0.0f};
-        std::atomic<bool> _initialized{false};
-        std::atomic<bool> _stopped{false};
+        std::unique_ptr<TasksWorker> _worker;
 
-        std::condition_variable_any _cv;
+        std::string _rootFilePath;
+
+        std::atomic<SpeechState> _state{SpeechState::Uninitialized};
+        std::atomic<std::shared_ptr<const std::string>> _statusMessage;
+        std::atomic<bool> _initialized{false};
     };
 } // VoiceAPI
 

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -7,11 +8,15 @@ namespace SpeechFramework.Unity;
 public class SpeechFrameworkBehaviour : MonoBehaviour
 {
     public delegate void Callback();
+    public delegate IEnumerator Coroutine();
 
     public Callback OnStartCallback;
     public Callback OnDestroyCallback;
+    public Coroutine OnCoroutine;
 
     public readonly List<(Action action, float executionTime)> ExecutionQueue = [];
+    
+    private bool _coroutineRunning;
 
     private void Awake()
     {
@@ -65,6 +70,27 @@ public class SpeechFrameworkBehaviour : MonoBehaviour
         foreach (var action in actionsToRun)
         {
             action?.Invoke();
+        }
+    }
+
+    public void StartRoutine()
+    {
+        if (!_coroutineRunning) StartCoroutine(Routine());
+    }
+    
+    private IEnumerator Routine()
+    {
+        if (OnCoroutine == null) yield break;
+
+        _coroutineRunning = true;
+    
+        try
+        {
+            yield return OnCoroutine(); 
+        }
+        finally
+        {
+            _coroutineRunning = false;
         }
     }
 }

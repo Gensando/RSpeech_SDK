@@ -20,7 +20,7 @@ internal static class VoiceAPI
 
     #region Enums
 
-    public enum WindowsVoiceStatus
+    public enum VoiceAPIStatus
     {
         Uninitialized,
         Ready,
@@ -59,6 +59,12 @@ internal static class VoiceAPI
 
     [DllImport(Constants.VOICE_DLL, CallingConvention = CallingConvention.Cdecl)]
     private static extern void QueueFile([MarshalAs(UnmanagedType.LPUTF8Str)] string xml);
+    
+    [DllImport(Constants.VOICE_DLL, CallingConvention = CallingConvention.Cdecl)]
+    public static extern bool HasSpilloverTasks();
+    
+    [DllImport(Constants.VOICE_DLL, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void DripTasks();
 
     public static void AddToSpeechQueue(string s)
     {
@@ -92,9 +98,9 @@ internal static class VoiceAPI
     }
 
     [DllImport(Constants.VOICE_DLL, CallingConvention = CallingConvention.Cdecl)]
-    private static extern WindowsVoiceStatus GetSpeechState();
+    private static extern VoiceAPIStatus GetSpeechState();
 
-    public static WindowsVoiceStatus State => GetSpeechState();
+    public static VoiceAPIStatus State => GetSpeechState();
 
     #endregion
 
@@ -170,8 +176,8 @@ internal static class VoiceAPI
     [DllImport(Constants.VOICE_DLL, CallingConvention = CallingConvention.Cdecl)]
     private static extern void SetSpeechCompleteCallback(SpeechCompleteDelegate callback);
 
-    public static bool IsSpeaking => State == WindowsVoiceStatus.Speaking;
-    public static bool IsInitialized => State != WindowsVoiceStatus.Uninitialized;
+    public static bool IsSpeaking => State == VoiceAPIStatus.Speaking;
+    public static bool IsInitialized => State != VoiceAPIStatus.Uninitialized;
 
     public static void SetOnCompleteCallback(SpeechCompleteDelegate callback)
     {

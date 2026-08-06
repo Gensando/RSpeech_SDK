@@ -30,6 +30,8 @@ namespace VoiceAPI
         void Cleanup() const;
 
         void PushAudio(const AudioData& audioData, std::atomic<float>& activeTaskDuration, const std::function<bool()>& shouldBreak) const;
+        void PushAudio(AudioData&& audioData, std::atomic<float>& activeTaskDuration, const std::function<bool()>& shouldBreak) const;
+
         void PushAudioFileToRingBuffer(const std::string& filepathOrId, AudioArchiveManager* archiveManager, const std::function<bool()>& shouldBreak);
 
         float GetBufferedAudioDuration() const;
@@ -44,6 +46,8 @@ namespace VoiceAPI
 
     private:
         void WriteToRingBuffer(const std::byte* data, size_t numBytes, const std::function<bool()>& shouldBreak) const;
+        template <typename T>
+        void PushAudioImpl(T&& audioData, std::atomic<float>& activeTaskDuration, const std::function<bool()>& shouldBreak) const;
 
         struct Impl;
         std::unique_ptr<Impl> _impl;
